@@ -1,0 +1,7 @@
+LeadRadar 1.0.0 validation
+- Python 3.12: 10/10 automated unit and local HTTP API tests passed.
+- JavaScript syntax checked with Node.
+- Generated XLSX successfully opened using openpyxl; Arabic cell preserved.
+- Live Overpass and Google Sheets calls were not performed (network / credentials).
+- Browser rendering smoke test could not run because the environment's Chromium executable was missing.
+- Windows batch launcher is provided but was not executed on Windows.
