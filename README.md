@@ -8,7 +8,7 @@ I started LeadRadar because finding local businesses that might need a website s
 
 The idea is simple: a local dashboard where I can discover businesses around Jeddah, organize the results, remove duplicates, and figure out which ones are worth researching further.
 
-**This is the first experimental version. It is not working reliably yet.** Clicking Start discovery on my Windows installation currently produces a “Failed to fetch” error. I'm keeping this version here to document the starting point rather than pretending it's finished.
+**Current release: v0.1.1-alpha.** The first build hit “Failed to fetch” on Windows. This update fixes the local request handling, improves the Overpass query, and adds clearer diagnostics plus an offline import workflow. The complete live Windows flow still needs verification; this remains an alpha.
 
 ## What I've put together so far
 
@@ -42,6 +42,8 @@ Or on Windows, double-click **Start-LeadRadar.bat**.
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the terminal open. The fictional demo dataset can be loaded from the Overview tab; it's there to explore the interface without using live business data.
 
+If the local connection drops, use **Reconnect** and the exact address printed by the Python terminal. If Overpass is unavailable, use **Download Overpass query**, run the query in a permitted Overpass client, export JSON, and import it from the Import & export tab. Do not repeatedly retry a rate-limited source.
+
 For setup, exports, optional Google Sheets configuration and source restrictions, see [the technical guide](docs/guide.md).
 
 ## State of the project
@@ -50,12 +52,12 @@ For setup, exports, optional Google Sheets configuration and source restrictions
 | --- | --- |
 | Local database, import, scoring, CSV/XLSX export | Automated tests passed |
 | Dashboard | Implemented; end-to-end browser verification incomplete |
-| Live business discovery | **Known issue: Failed to fetch** |
+| Live business discovery | Regression-tested through local HTTP fixtures; public source and Windows still unverified |
 | Google Sheets | Optional; live integration unverified |
 | SiteDoctor | Manual review bridge, not a native integration |
 | Windows | Launcher included; full live workflow not verified |
 
-The initial automated suite passed 10/10 tests in Python 3.12. The exported workbook was also opened successfully using openpyxl. These checks do not establish that live discovery works.
+The updated suite passed 17/17 tests in Python 3.12, including a local HTTP upstream fixture exercising discovery, idempotency and persisted rate limits. The public Overpass endpoint returned HTTP 503 when probed from the development environment. These checks do not establish that live discovery works.
 
 ```powershell
 py -3 -m unittest discover -s tests -v
@@ -63,7 +65,9 @@ py -3 -m unittest discover -s tests -v
 
 ## What's next
 
-- [ ] Reproduce the discovery failure and improve error reporting.
+- [x] Improve local connection handling, error reporting and source query.
+- [x] Test the discovery workflow against a local HTTP fixture.
+- [ ] Confirm the original Windows failure is resolved against the live source.
 - [ ] Verify Overpass connectivity and request handling on Windows.
 - [ ] Test the dashboard and exports end-to-end in a real browser.
 - [ ] Refine geographic coverage and deduplication.

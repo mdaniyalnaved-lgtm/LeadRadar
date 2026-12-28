@@ -1,6 +1,6 @@
 # LeadRadar — setup and technical notes
 
-A local-first business directory and research dashboard for Jeddah. This is an experimental alpha, not an official census or a guarantee of complete coverage. Live discovery currently fails on at least one Windows installation with “Failed to fetch”; the underlying cause has not been confirmed. No account, paid subscription, or API key is required for the core software.
+A local-first business directory and research dashboard for Jeddah. This is an experimental alpha, not an official census or a guarantee of complete coverage. The original alpha failed on Windows with “Failed to fetch”. v0.1.1-alpha improves diagnostics, handles stale sessions, corrects coordinate output and verifies the discovery flow against a local fixture; live Windows verification is pending. No account, paid subscription, or API key is required for the core software.
 
 ## Windows quick start
 
@@ -11,12 +11,12 @@ A local-first business directory and research dashboard for Jeddah. This is an e
 5. Open Discovery, choose a Jeddah area and a category, and start a run. Wait for the run history to finish. No automated repeated requests.
 6. Use Businesses to filter, review, check a listed website, and export. Exit by pressing Ctrl+C in the console.
 
-Alternatively in PowerShell: `py -3 app.py`. If port 8765 is occupied: `py -3 app.py --port 8766`. The app listens only on loopback. Your SQLite data is in data/leadradar.sqlite; back it up after closing the app. No executable is bundled; Python is needed. Core application uses the Python standard library only.
+Alternatively in PowerShell: `py -3 app.py`. If port 8765 is occupied, the app selects a free local port automatically; use the exact URL printed in the console. You can also request a port with `py -3 app.py --port 8766`. The app listens only on loopback. Your SQLite data is in data/leadradar.sqlite; back it up after closing the app. No executable is bundled; Python is needed. Core application uses the Python standard library only.
 
 ## Data sources and lawful use
 
 * **OpenStreetMap** Overpass API at https://overpass-api.de/api/interpreter. Jeddah presets are approximate bounding boxes, not exact administrative boundaries. Categories cover named restaurants/cafes, retail, offices, crafts, fitness, hotels, health and other mapped businesses. Results include only whatever data contributors mapped; phone, email and websites are often missing. Source data may be stale. OSM lacks many real businesses.
-* Large city-wide Overpass requests may time out or be rate-limited. Select a smaller area/category or import a permitted offline extract. Only one request at a time; at least 120 seconds between runs (last start time survives restart); additional cooldown on 429/503. No retry loops or proxy rotation. Saved run history and completed imports persist; interrupted requests are marked and can be manually rerun.
+* Large city-wide Overpass requests may time out or be rate-limited. Select a smaller area/category or import a permitted offline extract. Only one request at a time; at least 120 seconds between runs (last start time survives restart); a persisted cooldown on 429/503/504 with respect for Retry-After. No retry loops or proxy rotation. Saved run history and completed imports persist; interrupted requests are marked and can be manually rerun.
 * For recurring/bulk use, prefer offline extracts or a self-hosted Overpass instance. See https://wiki.openstreetmap.org/wiki/Overpass_API and https://www.openstreetmap.org/copyright. OpenStreetMap data is ODbL; preserve attribution and comply with share-alike obligations when publicly distributing a derived database. Exports preserve the OSM attribution in license fields.
 * **Licensed CSV**: import authorized business registry data or government open data after checking redistribution and marketing permissions. No automated scraping of Justdial, Google Maps, or protected directories. Saudi government dataset availability/terms vary; obtain files from https://open.data.gov.sa/ and check each license. Google Places API is deliberately not a persistent data source: its policy restricts storage and scraping of Google Maps content.
 * Use business-level public contacts only, not private individuals' personal contact information. A contact being published does not mean marketing consent. No automated outreach, address harvesting, email guessing, or mass messaging. Respect opt-outs and applicable laws. Review all records before using them.
@@ -55,3 +55,11 @@ Use `py -3 sitedoctor_bridge.py export audit-targets.csv` to export eligible lis
 - data/demo.json — clearly labeled fictional demo
 - tests/ — automated tests
 - sitedoctor_bridge.py — manual optional audit interoperability
+
+## Discovery troubleshooting
+
+- Instant local connection error: keep the Python terminal open; use its printed loopback address, then click Reconnect. The app exposes /api/health for local diagnostics.
+- A stale session token is refreshed automatically after an explicit rejection. A connection loss does not automatically resend a discovery job. Check Run history before retrying.
+- HTTP 429/503/504, timeout or invalid JSON means the upstream source is not responding reliably. Respect the displayed cooldown.
+- Download Overpass query from the Discovery panel and use a permitted Overpass client or authorized offline extract; import the resulting Overpass JSON. This is not a mechanism for evading service limits.
+- To update without losing records, close the old app, back up data/leadradar.sqlite (and any accompanying SQLite files after closing), and copy your database into the new release data folder. No business database schema is removed.

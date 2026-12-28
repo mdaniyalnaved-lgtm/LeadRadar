@@ -1,7 +1,9 @@
-LeadRadar 1.0.0 validation
-- Python 3.12: 10/10 automated unit and local HTTP API tests passed.
-- JavaScript syntax checked with Node.
-- Generated XLSX successfully opened using openpyxl; Arabic cell preserved.
-- Live Overpass and Google Sheets calls were not performed (network / credentials).
-- Browser rendering smoke test could not run because the environment's Chromium executable was missing.
-- Windows batch launcher is provided but was not executed on Windows.
+LeadRadar v0.1.1-alpha — verification
+17/17 automated tests passed on Python 3.12.
+Regression tests use a local HTTP fixture upstream, not actual business data.
+They cover discovery request/response, persistence, Arabic lookup, coordinates,
+deduplication, stale token, idempotency, HTTP 429/Retry-After cooldown, port
+fallback, query download and malformed source responses.
+JavaScript syntax checked. Actual browser rendering was not verified (browser binary unavailable).
+Public Overpass probe returned HTTP 503 in this execution environment.
+Native Windows execution and live Google Sheets are still unverified.

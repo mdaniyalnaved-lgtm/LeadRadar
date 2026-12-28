@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urljoin, urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from email.utils import parsedate_to_datetime
 from xml.sax.saxutils import escape
 
 ROOT=Path(__file__).resolve().parent
@@ -12,6 +14,8 @@ AREAS={'Jeddah (approximate city bounds)':[21.27,39.03,21.85,39.40],'Central / A
 FIELDS=['name','name_ar','name_en','category','district','address','phone','email','website','latitude','longitude','source','source_id','source_url','license','observed_at','status','website_status','score','notes','stage']
 STAGES=['New','Reviewing','Qualified','Contacted','Won','Not interested','Do not contact']
 ATTR='© OpenStreetMap contributors — ODbL'
+VERSION='0.1.1-alpha'
+OVERPASS_URL='https://overpass-api.de/api/interpreter'
 def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
 def norm(s):
  s=unicodedata.normalize('NFKC',str(s or '')).casefold()
@@ -51,6 +55,11 @@ def normalized(row):
  r['website_status']=r['website_status'] or ('Listed · unverified' if r['website'] else 'Not listed')
  r['observed_at']=r['observed_at'] or now();r['score']=score(r)
  return r
+class ClosingConnection(sqlite3.Connection):
+ def __exit__(self,*exc):
+  try:return super().__exit__(*exc)
+  finally:self.close()
+
 class DB:
  def __init__(self,path):
   self.path=path
@@ -60,8 +69,9 @@ class DB:
    c.execute('CREATE INDEX IF NOT EXISTS names ON businesses(namekey)')
    c.execute('CREATE TABLE IF NOT EXISTS provenance (source TEXT, source_id TEXT, business_id INTEGER, source_url TEXT, license TEXT, observed_at TEXT, PRIMARY KEY(source,source_id))')
    c.execute('CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, area TEXT, category TEXT, started TEXT, status TEXT, detail TEXT, count INTEGER DEFAULT 0)')
+   c.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
  def connect(self):
-  c=sqlite3.connect(self.path,timeout=15);c.row_factory=sqlite3.Row;return c
+  c=sqlite3.connect(self.path,timeout=15,factory=ClosingConnection);c.row_factory=sqlite3.Row;return c
  def add(self,rows):
   added=merged=skipped=0
   with self.connect() as c:
@@ -124,6 +134,11 @@ class DB:
   rows=self.rows();cats={}
   for r in rows:cats[r['category']]=cats.get(r['category'],0)+1
   return {'total':len(rows),'missing':sum(not r['website'] for r in rows),'priority':sum(r['score']>=55 for r in rows),'contact':sum(bool(r['phone'] or r['email']) for r in rows),'categories':dict(sorted(cats.items(),key=lambda x:-x[1])),'demo':sum(r['source']=='Demo' for r in rows),'sources':sorted({r['source'] for r in rows})}
+ def setting(self,key,default=''):
+  with self.connect() as c:
+   row=c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone();return row['value'] if row else default
+ def set_setting(self,key,value):
+  with self.connect() as c:c.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(key,str(value)))
  def start_run(self,area,cat):
   with self.connect() as c:return c.execute('INSERT INTO runs(area,category,started,status,detail) VALUES (?,?,?,?,?)',(area,cat,now(),'Running','Waiting for source')).lastrowid
  def finish_run(self,id,status,detail,count=0):
@@ -145,18 +160,32 @@ def overpass_query(area,category):
   if category in ('retail','professional'):tags={wanted[0]:'.+'}
   elif category in ('beauty','automotive'):tags={'shop':'|'.join(wanted)}
   else:tags={k:'|'.join(x for x in wanted if x in v.split('|')) for k,v in tags.items() if v!='.+' and any(x in v.split('|') for x in wanted)}
- return '[out:json][timeout:65];('+''.join(f'nwr["{k}"~"^({v})$"]({bbox});' for k,v in tags.items())+');out center tags;'
+ # Avoid unnamed geometries; body includes node coordinates and center covers ways/relations.
+ return '[out:json][timeout:60];('+''.join(f'nwr["{k}"~"^({v})$"][~"^name(:ar|:en)?$"~".+"]({bbox});' for k,v in tags.items())+');out body center;'
+def parse_osm_response(raw):
+ try:data=json.loads(raw)
+ except (ValueError,UnicodeError):raise ValueError('Overpass returned a non-JSON response (possibly a proxy or upstream error). Use offline import if this persists.')
+ if not isinstance(data,dict):raise ValueError('Invalid Overpass response: expected an object')
+ if data.get('remark'):raise ValueError('Source reported an incomplete response: '+str(data['remark'])[:180])
+ if not isinstance(data.get('elements'),list):raise ValueError('Invalid Overpass response: missing elements array')
+ return list(osm_rows(data))
+def retry_after_seconds(headers,default=300):
+ raw=headers.get('Retry-After') if headers else None
+ if raw:
+  try:return max(default,int(raw))
+  except ValueError:
+   try:return max(default,int(parsedate_to_datetime(raw).timestamp()-time.time()))
+   except (ValueError,TypeError,OverflowError):pass
+ return default
 def fetch_osm(area,category):
  q=overpass_query(area,category)
- req=Request('https://overpass-api.de/api/interpreter',data=urlencode({'data':q}).encode(),headers={'User-Agent':'LeadRadar/1.0 (local OpenStreetMap business research)','Content-Type':'application/x-www-form-urlencoded'})
- with urlopen(req,timeout=100) as res:
+ req=Request(OVERPASS_URL,data=urlencode({'data':q}).encode(),headers={'User-Agent':f'LeadRadar/{VERSION} (local OpenStreetMap business research)','Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'})
+ with urlopen(req,timeout=90) as res:
   raw=res.read(30_000_001)
   if len(raw)>30_000_000:raise ValueError('Response too large: select a smaller area or category')
- data=json.loads(raw)
- if data.get('remark'):raise ValueError('Source reported an incomplete response: '+str(data['remark'])[:200])
- return list(osm_rows(data))
+ return parse_osm_response(raw)
 def import_data(content,kind,source='Licensed import'):
- if kind=='osm':return list(osm_rows(json.loads(content)))
+ if kind=='osm':return parse_osm_response(content)
  reader=csv.DictReader(io.StringIO(content.lstrip('\ufeff')))
  if not reader.fieldnames or not any(f in reader.fieldnames for f in ['name','name_ar','name_en']):raise ValueError('CSV needs name, name_ar or name_en header')
  return [dict(r,source=source, source_id=r.get('source_id') or '',license=r.get('license') or 'User-confirmed permission') for r in reader]

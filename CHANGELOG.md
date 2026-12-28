@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.1-alpha — Discovery reliability
+
+- Local connection diagnostics, reconnect and stale-session recovery.
+- Automatic free-port selection when the default is occupied.
+- Use named OSM features and body/center output to preserve coordinates.
+- Validate upstream JSON, handle source errors, persist cooldown and honor Retry-After.
+- Idempotent request IDs prevent duplicate jobs within a running server.
+- Downloadable Overpass query and offline import path.
+- Regression suite exercises actual local HTTP and a fixture upstream. Live Windows/public source still unverified.
+
+
 ## v0.1.0-alpha — Initial experimental release
 
 - Initial source snapshot: local dashboard, database, import, deduplication, scoring and exports.
